@@ -8,11 +8,25 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
-
-# Daily job to run the simple forecast bot
+# Forecasts on the unscored bot testing area (one question of every type), to check the bot end to end
 jobs:
   forecast_job:
     runs-on: ubuntu-latest # determines the machine that will run the job - keep as is
+    timeout-minutes: 60
+    # The bot's settings (all optional): Settings > Secrets and variables > Actions > Variables. See bot_settings.py.
+    env:
+      ASKNEWS_API_KEY: ${{ secrets.ASKNEWS_API_KEY }}
+      BOT_FORECASTERS: ${{ vars.BOT_FORECASTERS }}
+      BOT_REASONING_EFFORT: ${{ vars.BOT_REASONING_EFFORT }}
+      BOT_MAX_TOKENS: ${{ vars.BOT_MAX_TOKENS }}
+      BOT_RESEARCHER: ${{ vars.BOT_RESEARCHER }}
+      BOT_PARSER: ${{ vars.BOT_PARSER }}
+      BOT_BINARY_FLOOR: ${{ vars.BOT_BINARY_FLOOR }}
+      BOT_BINARY_CEILING: ${{ vars.BOT_BINARY_CEILING }}
+      BOT_CREDIT_RESERVE: ${{ vars.BOT_CREDIT_RESERVE }}
+      BOT_DAILY_EVIDENCE: ${{ vars.BOT_DAILY_EVIDENCE }}
+      TOURNAMENT_ID: ${{ vars.TOURNAMENT_ID }}
+      MINIBENCH_ID: ${{ vars.MINIBENCH_ID }}
     steps: # sets up the steps that will be run in order
       # setup repository with all necessary dependencies - keep as is
       - name: Check out repository
@@ -27,8 +41,13 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
       - name: Run bot
+        id: bot
         run: |
-          uv run python main.py --mode test_questions
+          if [ -z "$METACULUS_TOKEN" ]; then
+            echo "::notice::METACULUS_TOKEN isn't set yet (Settings > Secrets and variables > Actions), so there's nothing to do."
+            exit 0
+          fi
+          uv run python singularity_bot.py --mode test_questions
         # this reads the environment variables from the github repository.
         # Store under Settings --> Secrets and variables --> Actions
         env:

@@ -10,11 +10,29 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  issues: write # to open one issue when the OpenRouter credit runs low
 
-# Daily job to run the simple forecast bot
+# Forecasts on any new questions in the seasonal FutureEval tournament and MiniBench (questions are open for 3 hours)
 jobs:
   forecast_job:
     runs-on: ubuntu-latest # determines the machine that will run the job - keep as is
+    timeout-minutes: 120
+    # The bot's settings (all optional): Settings > Secrets and variables > Actions > Variables. See bot_settings.py.
+    env:
+      ASKNEWS_API_KEY: ${{ secrets.ASKNEWS_API_KEY }}
+      BOT_FORECASTERS: ${{ vars.BOT_FORECASTERS }}
+      BOT_REASONING_EFFORT: ${{ vars.BOT_REASONING_EFFORT }}
+      BOT_MAX_TOKENS: ${{ vars.BOT_MAX_TOKENS }}
+      BOT_RESEARCHER: ${{ vars.BOT_RESEARCHER }}
+      BOT_PARSER: ${{ vars.BOT_PARSER }}
+      BOT_BINARY_FLOOR: ${{ vars.BOT_BINARY_FLOOR }}
+      BOT_BINARY_CEILING: ${{ vars.BOT_BINARY_CEILING }}
+      BOT_CREDIT_RESERVE: ${{ vars.BOT_CREDIT_RESERVE }}
+      BOT_DAILY_EVIDENCE: ${{ vars.BOT_DAILY_EVIDENCE }}
+      TOURNAMENT_ID: ${{ vars.TOURNAMENT_ID }}
+      MINIBENCH_ID: ${{ vars.MINIBENCH_ID }}
     steps: # sets up the steps that will be run in order
       # setup repository with all necessary dependencies - keep as is
       - name: Check out repository
@@ -29,8 +47,13 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
       - name: Run bot
+        id: bot
         run: |
-          uv run python main.py
+          if [ -z "$METACULUS_TOKEN" ]; then
+            echo "::notice::METACULUS_TOKEN isn't set yet (Settings > Secrets and variables > Actions), so there's nothing to do."
+            exit 0
+          fi
+          uv run python singularity_bot.py --mode tournament
         # this reads the environment variables from the github repository.
         # Store under Settings --> Secrets and variables --> Actions
         env:
@@ -43,3 +66,14 @@ jobs:
           ASKNEWS_CLIENT_ID: ${{ secrets.ASKNEWS_CLIENT_ID }}
           ASKNEWS_SECRET: ${{ secrets.ASKNEWS_SECRET }}
           KEENABLE_API_KEY: ${{ secrets.KEENABLE_API_KEY }}
+      - name: Open an issue when the OpenRouter credit runs low
+        if: steps.bot.outputs.low_credit == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CREDIT: ${{ steps.bot.outputs.credit_remaining }}
+        run: |
+          title="Bot paused: OpenRouter credit is low"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "The bot skipped a run because its OpenRouter key has \$$CREDIT left, below the reserve (repository variable BOT_CREDIT_RESERVE, default \$3). It will skip every run until there's more credit: add some, or apply again on Metaculus's participation form (https://forms.gle/aQdYMq9Pisrf1v7d8), then close this issue."
+          fi

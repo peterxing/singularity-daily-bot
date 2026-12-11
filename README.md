@@ -1,4 +1,92 @@
-# Simple Metaculus forecasting bot
+# The Singularity Daily's forecasting bot
+
+A bot for Metaculus's [FutureEval](https://www.metaculus.com/futureeval/) AI forecasting tournaments: the US$50k seasonal
+Bot Tournament (new seasons start every January, May and September) and the US$1k MiniBench every two weeks. It's
+Metaculus's [template bot](https://github.com/Metaculus/metac-bot-template) (`main.py`, unchanged so upstream updates merge
+cleanly) plus `singularity_bot.py`, which adds:
+
+- **An ensemble.** Three Claude Opus 5.5 forecasts and one GPT-6.2 Sol forecast per question, all with high reasoning,
+  through OpenRouter. Anthropic's Opus models lead FutureEval's model leaderboard (December 2026). Binary forecasts are the
+  plain mean, clamped to 3–97%, which is what the Summer 2026 bot makers found worked best.
+- **Research.** AskNews when its keys are set (free for registered bot makers), otherwise GPT-6.2 Sol with OpenRouter's
+  native web search; if AskNews fails, the online model is tried before the question is skipped. Then
+  [`daily_evidence.py`](daily_evidence.py) adds the stories [The Singularity Daily](https://peterxing.com) and The
+  Transhuman Daily have verified (each checked against a primary source or a major outlet, with its date and sources) and
+  the public prediction-market prices the Daily tracks, when they bear on the question.
+- **Base rate first.** On binary questions the forecaster writes a reference-class base rate before it reads the research,
+  so recent news isn't counted twice.
+- **A credit reserve.** A run is skipped when the OpenRouter key has less than US$3 left, so a burst of questions can't leave
+  forecasts half-made, and the tournament workflow opens one issue to say so.
+
+It never uses Peter Xing's own forecasts. The Daily's public data links each story to the forecasts in *The Hitchhiker's
+Guide to the Singularity* and compares each market with them; `daily_evidence.py` drops both, because FutureEval's rules say a
+bot's forecast must not be influenced by its owner's. The tests check this.
+
+## Setting it up
+
+Metaculus requires a human to create the account and to receive any prize. These steps are Peter's:
+
+1. **Metaculus account and bot.** Sign in at [metaculus.com](https://www.metaculus.com) (with a personal email, not a
+   work one), then go to Settings > [My Forecasting Bots](https://www.metaculus.com/accounts/settings/bots/) > Create Bot.
+   The first bot is the primary, prize-eligible one. Copy its API key.
+2. **Participation form.** Fill in the first section of the
+   [participation form](https://forms.gle/aQdYMq9Pisrf1v7d8) (required for every participant), and in it apply for the
+   donated OpenRouter credits (OpenAI, Anthropic and Google models).
+3. **AskNews (optional, free).** Make an account at [my.asknews.app](https://my.asknews.app) with the bot account's email,
+   then ask AskNews for the free bot-maker tier as the
+   [resources page](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#getting-asknews-setup) explains.
+4. **Secrets.** In this repository's Settings > Secrets and variables > Actions, add `METACULUS_TOKEN` and
+   `OPENROUTER_API_KEY` (Metaculus's donated key, or your own from [openrouter.ai](https://openrouter.ai/keys)), and, if
+   you did step 3, `ASKNEWS_CLIENT_ID` and `ASKNEWS_SECRET` (or `ASKNEWS_API_KEY`).
+5. **Test it.** Actions > Test Bot > Run workflow. It forecasts on the unscored
+   [bot testing area](https://www.metaculus.com/tournament/bot-testing-area/). Switch to the bot account on Metaculus to
+   see its forecasts and its reasoning (in the Private comments).
+6. **Enable it.** The "Forecast on new AI tournament questions" workflow then runs every 20 minutes and forecasts each new
+   question once. Until `METACULUS_TOKEN` is set it does nothing.
+
+Prizes are paid by bank transfer through Ramp after a season's questions resolve and Metaculus has verified the winners,
+which can include a short call to show the bot working. Ramp pays to
+[these countries](https://support.ramp.com/international-transfers-on-ramp-bill-pay).
+
+## Settings
+
+All optional, as repository variables (Settings > Secrets and variables > Actions > Variables); see
+[`bot_settings.py`](bot_settings.py) for the full list. The most useful:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `BOT_FORECASTERS` | `openrouter/anthropic/claude-opus-5.5*3,openrouter/openai/gpt-6.2-sol*1` | The ensemble: `model*runs`, comma-separated |
+| `BOT_REASONING_EFFORT` | `high` | `low`, `medium` or `high` |
+| `BOT_CREDIT_RESERVE` | `3` | Skip runs when the OpenRouter key has less than this many dollars left |
+| `BOT_DAILY_EVIDENCE` | on | `off` stops adding the shows' stories and market prices |
+| `TOURNAMENT_ID` | forecasting-tools' current season | e.g. the Spring 2027 tournament's slug once it's announced |
+
+At about four frontier-model forecasts plus research per question, expect roughly US$1–2 a question, or US$400–800 for a
+300–400-question season. Fewer runs in `BOT_FORECASTERS` costs less.
+
+## Rules that matter
+
+- **No human in the loop.** Don't preview the bot's forecasts on open or upcoming tournament questions and then change the
+  bot because of them, and never rerun it on a question because you dislike its forecast. Test changes on the bot testing
+  area, the Metaculus Cup or closed questions. `--dry-run` is for those only.
+- **One forecast per question** in the tournament and MiniBench (the workflow skips questions it has already forecast).
+- **Comments.** The bot leaves its reasoning as a private comment on every question it forecasts; Metaculus makes them
+  public after the question closes.
+- **Commercial bots** aren't prize-eligible unless open source. A bot built with only personal time, money and knowledge
+  isn't commercial.
+
+## Running it locally
+
+```bash
+uv sync
+cp .env.template .env          # then fill in METACULUS_TOKEN and OPENROUTER_API_KEY
+uv run python singularity_bot.py --mode test_questions
+uv run python -m unittest discover -s tests -v
+uv run python daily_evidence.py "Will Waymo offer driverless rides in London before June 2027?"
+```
+
+---
+## The template
 This repository contains a simple bot meant to get you started with creating your own bot for the AI Forecasting Tournament. Go to https://www.metaculus.com/futureeval/participate/ for more info and tournament rules (and then go to the  "Getting Started" section of our [resources](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#want-to-join-the-ai-forecasting-benchmark) page).
 
 **Brand new to this?** You can get a working bot running in about 5 minutes without writing a single line of code — just fork this repo, paste two API keys into GitHub, and click "Run workflow". See **[Quick start](#quick-start--fork-and-use-github-actions)** below.
@@ -12,7 +100,7 @@ In this project are 2 files:
 
 Join the conversation about bot creation, get support, and follow updates on the [Metaculus Discord](https://discord.com/invite/NJgCC2nDfh) 'build a forecasting bot' channel.
 
-## 30min Video Tutorial
+### 30min Video Tutorial
 This tutorial shows you how to set up our template bot so you can start forecasting in the tournament.
 
 [![Watch the tutorial](https://cdn.loom.com/sessions/thumbnails/fc3c1a643b984a15b510647d8f760685-42b452e1ab7d2afa-full-play.gif)](https://www.loom.com/share/fc3c1a643b984a15b510647d8f760685?sid=29b502e0-cf64-421e-82c0-3a78451159ed)
@@ -20,7 +108,7 @@ This tutorial shows you how to set up our template bot so you can start forecast
 If you run into trouble, reach out to `ben [at] metaculus [.com]`
 
 
-## Quick start -> Fork and use Github Actions
+### Quick start -> Fork and use Github Actions
 The easiest way to use this repo is to fork it, paste in two API keys, and click "Run workflow". After that, the bot will keep forecasting on new questions automatically every 20 minutes — no local setup needed.
 
 1) **Fork the repository**: go to the [repository](https://github.com/Metaculus/metac-bot-template) and click **Fork** in the top right.
@@ -33,7 +121,7 @@ The easiest way to use this repo is to fork it, paste in two API keys, and click
 
 To pause your bot, go to `Actions → Forecast on new AI tournament questions → ... (top right) → Disable workflow`.
 
-### Seeing your bot's forecasts
+#### Seeing your bot's forecasts
 Your bot's forecasts belong to the bot account, so they won't show up under your own predictions. To see them:
 1. Log in to Metaculus with your human account.
 2. Click your username (top right) and go to `Settings → My Forecasting Bots`.
@@ -42,7 +130,7 @@ Your bot's forecasts belong to the bot account, so they won't show up under your
 
 See the [resources page](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#how-to-view-your-bots-comments-and-forecasts) for more details.
 
-### Testing your changes against the GitHub Actions workflow
+#### Testing your changes against the GitHub Actions workflow
 You can run any workflow against any branch — no need to merge to `main` first, and no need to fork if you have push access to this repo.
 
 1. Push your branch to GitHub: `git push origin <your-branch>`.
@@ -51,10 +139,10 @@ You can run any workflow against any branch — no need to merge to `main` first
 
 The runner checks out your branch and uses the repo's existing secrets — those are scoped to the repo, not the branch, so they work for any branch in the same repo. This works for all three workflows.
 
-## API Keys
+### API Keys
 Instructions for getting your METACULUS_TOKEN, OPENROUTER_API_KEY, or optional search provider API keys (AskNews, Exa, Perplexity, etc) are listed on the "Getting Started" section of the [resources](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#want-to-join-the-ai-forecasting-benchmark) page.
 
-## Changing the Github automation
+### Changing the Github automation
 To run a different script under the same workflows, edit the `uv run python main.py` line in the appropriate file under `.github/workflows/` and replace `main.py` with your script. The workflows that exist:
 - `test_bot.yaml` — manual-trigger smoke test against the bot-testing-area tournament.
 - `run_bot_on_tournament.yaml` — every 20 min on the live AIB tournament + MiniBench.
@@ -62,20 +150,20 @@ To run a different script under the same workflows, edit the `uv run python main
 
 **To run `main_with_no_framework.py` via GitHub Actions instead of `main.py`:** open the workflow file you want and change `uv run python main.py` to `uv run python main_with_no_framework.py`. That's the only change required.
 
-## Editing in GitHub UI
+### Editing in GitHub UI
 Remember that you can edit a bot non locally by clicking on a file in Github, and then clicking the 'Edit this file' button. Whether you develop locally or not, when making edits, attempt to do things that you think others have not tried, as this will help further innovation in the field more than doing something that has already been done. Feel free to ask about what has or has not been tried in the Discord, see [other bot's self-descriptions](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#what-are-other-bots-doing), or read bot's [open source code](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#open-source-bots). Remember you don't have to build on this template at all — forking one of the higher-ranked [open source bots](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#open-source-bots) is a perfectly good way to start.
 
-## Run/Edit the bot locally
+### Run/Edit the bot locally
 Local development is optional — most new users can run the bot entirely from GitHub Actions (see [Quick start](#quick-start--fork-and-use-github-actions)). Set up locally only if you want faster iteration on your prompts/code.
 
-### 1. Clone the repository
+#### 1. Clone the repository
 ```bash
 git clone https://github.com/Metaculus/metac-bot-template.git
 cd metac-bot-template
 ```
 If you've already forked the repo, replace the URL with your fork's URL (copy it from your fork's page in the browser).
 
-### 2. Install uv
+#### 2. Install uv
 This project uses [uv](https://docs.astral.sh/uv/) to manage Python and dependencies. Install it with uv's [install docs](https://docs.astral.sh/uv/getting-started/installation/) (works on macOS, Linux, and Windows).
 
 Confirm it is on your `PATH`:
@@ -85,21 +173,21 @@ uv --version
 
 You don't need to install Python separately: if you don't have Python 3.11, 3.12 or 3.13, uv downloads one in the next step. Python 3.14 isn't supported yet because `forecasting-tools` relies on `nest_asyncio`, which breaks on 3.14.
 
-### 3. Install dependencies
+#### 3. Install dependencies
 From inside the cloned repository:
 ```bash
 uv sync
 ```
 This creates a virtualenv in `.venv` inside the project, so most editors pick it up automatically.
 
-### 4. Set your API keys
+#### 4. Set your API keys
 Copy the template and fill in your real keys:
 ```bash
 cp .env.template .env
 ```
 Then open `.env` in any text editor and replace each `REPLACE_ME` with your real key. At minimum you need `METACULUS_TOKEN` and one LLM key (`OPENROUTER_API_KEY` is recommended). See the comments inside `.env.template` for where to get each one.
 
-### 5. Run the bot
+#### 5. Run the bot
 **First run — smoke-test against the [bot-testing-area tournament](https://www.metaculus.com/tournament/bot-testing-area/):**
 ```bash
 uv run python main.py --mode test_questions
@@ -126,7 +214,7 @@ To stop publishing forecasts (dry-run mode):
 - `main.py`: set `publish_reports_to_metaculus=False` in the `FallTemplateBot2026(...)` constructor near the bottom.
 - `main_with_no_framework.py`: set `SUBMIT_PREDICTION = False` at the top.
 
-## Reviewing how your bot did
+### Reviewing how your bot did
 
 Once your questions start resolving, the community-member-maintained optional
 [bot-review](https://github.com/LouisP96/metaculus-bot-review) integration scores them and
@@ -139,7 +227,7 @@ uv run --group integrations bot-review review --resolved-since 30
 A weekly workflow and a Claude Code skill come with it. See the
 [integrations README](integrations/README.md#bot-review).
 
-## Example usage of /news and /deepnews:
+### Example usage of /news and /deepnews:
 If you are using AskNews, here is some useful example code.
 ```python
 from asknews_sdk import AsyncAskNewsSDK
@@ -231,7 +319,7 @@ You will get tags in your response, including:
 These tags are likely useful for extracting the pieces that you need for your pipeline. For example, if you don't want to include all the thinking/searching, you could just extract <final_response> </final_response>
 
 
-## Integrations
+### Integrations
 
 The **[integrations/](integrations/)** folder contains example scripts that integrate third-party tools with the bot template:
 - **[LightningRod SDK](integrations/README.md#lightningrod-sdk)**: generates forecasting questions from news, to benchmark or train on.
@@ -240,5 +328,5 @@ The **[integrations/](integrations/)** folder contains example scripts that inte
 
 See the [integrations README](integrations/README.md) for setup and how to add your own.
 
-## Ideas for bot improvements
+### Ideas for bot improvements
 You can find some ideas of what you can do to improve this template by taking a look at what other bots have done [here](https://www.metaculus.com/notebooks/43497/what-are-other-bots-doing/). You can also look at research done by Metaculus and the field in the [research section](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#research-reports-and-overview-of-the-field) of the bot resources page. Asking an LLM to read through everything and give ideas may be a decent place to start. Please try to do something new, or something that is a spinoff (or better implementation) of what others have done. We don't want to test the same idea multiple times.

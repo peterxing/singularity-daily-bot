@@ -1,0 +1,34 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Unit tests (with the real forecasting-tools, so the bot's wiring is checked too) and a startup check. No secrets needed.
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.1"
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Unit tests
+        run: uv run python -m unittest discover -s tests -v
+      - name: The bot starts
+        run: uv run python singularity_bot.py --help
+      - name: The shows' archive is reachable
+        continue-on-error: true
+        run: uv run python daily_evidence.py "Will Tesla begin unsupervised robotaxi service in a new US city before March 2027?"
