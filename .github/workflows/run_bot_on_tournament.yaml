@@ -17,6 +17,7 @@ permissions:
 # Forecasts on any new questions in the seasonal FutureEval tournament and MiniBench (questions are open for 3 hours)
 jobs:
   forecast_job:
+    if: vars.BOT_PAUSED != 'true' # the pause switch: a repository variable, so pausing needs no commit
     runs-on: ubuntu-latest # determines the machine that will run the job - keep as is
     timeout-minutes: 120
     # The bot's settings (all optional): Settings > Secrets and variables > Actions > Variables. See bot_settings.py.

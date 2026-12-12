@@ -13,6 +13,7 @@ concurrency:
 # Practice against humans (bots aren't eligible for Metaculus Cup prizes)
 jobs:
   forecast_job:
+    if: vars.BOT_PAUSED != 'true' # the pause switch: a repository variable, so pausing needs no commit
     runs-on: ubuntu-latest # determines the machine that will run the job - keep as is
     timeout-minutes: 180
     # The bot's settings (all optional): Settings > Secrets and variables > Actions > Variables. See bot_settings.py.

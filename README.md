@@ -60,6 +60,7 @@ All optional, as repository variables (Settings > Secrets and variables > Action
 | `BOT_CREDIT_RESERVE` | `3` | Skip runs when the OpenRouter key has less than this many dollars left |
 | `BOT_DAILY_EVIDENCE` | on | `off` stops adding the shows' stories and market prices |
 | `TOURNAMENT_ID` | forecasting-tools' current season | e.g. the Spring 2027 tournament's slug once it's announced |
+| `BOT_PAUSED` | off | `true` skips the scheduled tournament and Metaculus Cup runs (Test Bot still works) |
 
 At about four frontier-model forecasts plus research per question, expect roughly US$1–2 a question, or US$400–800 for a
 300–400-question season. Fewer runs in `BOT_FORECASTERS` costs less.
