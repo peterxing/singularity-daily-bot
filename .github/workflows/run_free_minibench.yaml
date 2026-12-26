@@ -40,9 +40,9 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: uv run python free_minibench.py --preflight
   forecast:
-    # Separate opt-in/pause from the existing paused frontier workflows.
-    # Do not turn on until the required seasonal participation form is complete.
-    if: github.event_name != 'push' && vars.FREE_BOT_ENABLED == 'true'
+    # Seasonal participation form completed; free pilot enabled by default.
+    # Set FREE_BOT_ENABLED=false to pause independently of paid workflows.
+    if: github.event_name != 'push' && vars.FREE_BOT_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

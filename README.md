@@ -26,7 +26,7 @@ bot's forecast must not be influenced by its owner's. The tests check this.
 
 The separate `free_minibench.py` entry point uses OpenRouter's **free-only** router, a zero token/request/image price ceiling, and no paid search or model fallback. It reuses the existing source-linked public archive (excluding the owner’s predictions), and verifies the token belongs to the existing `peterxingbot` account before forecasting. It keeps the original frontier model configuration unchanged but disables all paid GitHub Actions unless `BOT_PAID_ENABLED=true` is explicitly set. No credit purchase is required (provider availability/rate limits apply).
 
-After completing the required seasonal participation form personally, add the existing `METACULUS_TOKEN` and `OPENROUTER_API_KEY` repository secrets if missing. Set `FREE_BOT_ENABLED=true` to start the Free-only MiniBench workflow every 20 minutes or set it to `false` to pause. Code changes trigger a read-only credential preflight. The pilot only forecasts MiniBench questions, not the seasonal tournament or Metaculus Cup, and never previews live questions. A free-only dry run may be performed in the official unscored testing area using `uv run python free_minibench.py --mode test_questions --dry-run`.
+After completing the required seasonal participation form personally, add the existing `METACULUS_TOKEN` and `OPENROUTER_API_KEY` repository secrets if missing. The Free-only MiniBench workflow is enabled by default every 20 minutes; set `FREE_BOT_ENABLED=false` to pause or `true` to resume. Paid workflows remain disabled unless `BOT_PAID_ENABLED=true` is explicitly set. Code changes trigger a read-only credential preflight. The pilot only forecasts MiniBench questions, not the seasonal tournament or Metaculus Cup, and never previews live questions. A free-only dry run may be performed in the official unscored testing area using `uv run python free_minibench.py --mode test_questions --dry-run`.
 
 ## Setting it up
 
@@ -36,8 +36,8 @@ Metaculus requires a human to create the account and to receive any prize. These
    work one), then go to Settings > [My Forecasting Bots](https://www.metaculus.com/accounts/settings/bots/) > Create Bot.
    The first bot is the primary, prize-eligible one. Copy its API key.
 2. **Participation form.** Fill in the first section of the
-   [participation form](https://forms.gle/aQdYMq9Pisrf1v7d8) (required for every participant), and in it apply for the
-   donated OpenRouter credits (OpenAI, Anthropic and Google models).
+   [participation form](https://forms.gle/aQdYMq9Pisrf1v7d8) (required for every participant), and optionally apply for the
+   donated OpenRouter credits only if eligible. The $0 pilot needs no grant.
 3. **AskNews (optional, free).** Make an account at [my.asknews.app](https://my.asknews.app) with the bot account's email,
    then ask AskNews for the free bot-maker tier as the
    [resources page](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#getting-asknews-setup) explains.
@@ -47,8 +47,8 @@ Metaculus requires a human to create the account and to receive any prize. These
 5. **Test it.** Actions > Test Bot > Run workflow. It forecasts on the unscored
    [bot testing area](https://www.metaculus.com/tournament/bot-testing-area/). Switch to the bot account on Metaculus to
    see its forecasts and its reasoning (in the Private comments).
-6. **Enable it.** The "Forecast on new AI tournament questions" workflow then runs every 20 minutes and forecasts each new
-   question once. Until `METACULUS_TOKEN` is set it does nothing.
+6. **Enable it.** The free-only MiniBench workflow runs every 20 minutes and forecasts each eligible question once.
+   The original paid tournament workflow remains disabled by default.
 
 Prizes are paid by bank transfer through Ramp after a season's questions resolve and Metaculus has verified the winners,
 which can include a short call to show the bot working. Ramp pays to
@@ -66,7 +66,9 @@ All optional, as repository variables (Settings > Secrets and variables > Action
 | `BOT_CREDIT_RESERVE` | `3` | Skip runs when the OpenRouter key has less than this many dollars left |
 | `BOT_DAILY_EVIDENCE` | on | `off` stops adding the shows' stories and market prices |
 | `TOURNAMENT_ID` | forecasting-tools' current season | e.g. the Spring 2027 tournament's slug once it's announced |
-| `BOT_PAUSED` | off | `true` skips the scheduled tournament and Metaculus Cup runs (Test Bot still works) |
+| `BOT_PAUSED` | off | `true` skips the original scheduled paid tournament and Metaculus Cup runs |
+| `FREE_BOT_ENABLED` | on | `false` pauses the separate free-only MiniBench pilot |
+| `BOT_PAID_ENABLED` | off | `true` explicitly enables paid legacy workflows; leave unset for $0 |
 
 At about four frontier-model forecasts plus research per question, expect roughly US$1–2 a question, or US$400–800 for a
 300–400-question season. Fewer runs in `BOT_FORECASTERS` costs less.
