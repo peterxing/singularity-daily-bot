@@ -22,6 +22,12 @@ It never uses Peter Xing's own forecasts. The Daily's public data links each sto
 Guide to the Singularity* and compares each market with them; `daily_evidence.py` drops both, because FutureEval's rules say a
 bot's forecast must not be influenced by its owner's. The tests check this.
 
+## Free-only MiniBench pilot ($0)
+
+The separate `free_minibench.py` entry point uses OpenRouter's **free-only** router, a zero token/request/image price ceiling, and no paid search or model fallback. It reuses the existing source-linked public archive (excluding the owner’s predictions), and verifies the token belongs to the existing `peterxingbot` account before forecasting. It keeps the original frontier model configuration unchanged but disables all paid GitHub Actions unless `BOT_PAID_ENABLED=true` is explicitly set. No credit purchase is required (provider availability/rate limits apply).
+
+After completing the required seasonal participation form personally, add the existing `METACULUS_TOKEN` and `OPENROUTER_API_KEY` repository secrets if missing. Set `FREE_BOT_ENABLED=true` to start the Free-only MiniBench workflow every 20 minutes or set it to `false` to pause. Code changes trigger a read-only credential preflight. The pilot only forecasts MiniBench questions, not the seasonal tournament or Metaculus Cup, and never previews live questions. A free-only dry run may be performed in the official unscored testing area using `uv run python free_minibench.py --mode test_questions --dry-run`.
+
 ## Setting it up
 
 Metaculus requires a human to create the account and to receive any prize. These steps are Peter's:

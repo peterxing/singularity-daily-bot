@@ -11,6 +11,7 @@ concurrency:
 # Forecasts on the unscored bot testing area (one question of every type), to check the bot end to end
 jobs:
   forecast_job:
+    if: vars.BOT_PAID_ENABLED == 'true' # paid test requires an explicit opt-in
     runs-on: ubuntu-latest # determines the machine that will run the job - keep as is
     timeout-minutes: 60
     # The bot's settings (all optional): Settings > Secrets and variables > Actions > Variables. See bot_settings.py.

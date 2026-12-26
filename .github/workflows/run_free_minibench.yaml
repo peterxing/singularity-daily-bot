@@ -1,0 +1,63 @@
+name: Free-only MiniBench ($0)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - free_minibench.py
+      - .github/workflows/run_free_minibench.yaml
+  schedule:
+    - cron: "7,27,47 * * * *"
+
+concurrency:
+  group: free-minibench
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    # On a code update, check credentials only. Never run inference or publish.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.1"
+      - run: uv sync --locked
+      - name: Verify existing bot credentials without inference
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: uv run python free_minibench.py --preflight
+  forecast:
+    # Separate opt-in/pause from the existing paused frontier workflows.
+    # Do not turn on until the required seasonal participation form is complete.
+    if: github.event_name != 'push' && vars.FREE_BOT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.1"
+      - run: uv sync --locked
+      - name: Run free-only bot (no paid API or search fallback)
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: uv run python free_minibench.py --mode minibench
