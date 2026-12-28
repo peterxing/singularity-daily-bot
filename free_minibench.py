@@ -11,16 +11,17 @@ import argparse
 import asyncio
 import logging
 import os
+import re
 import urllib.request
 
 # Avoid an unnecessary model-price map download on import; the provider's
 # free router and max_price constraint, not this table, enforce the price.
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
-from bot_helpers import print_run_summary_banner, print_startup_banner
+from bot_helpers import print_startup_banner
 from main import FallTemplateBot2026
 from singularity_bot import SingularityDailyBot
-from forecasting_tools import GeneralLlm, MetaculusClient, MetaculusQuestion
+from forecasting_tools import ForecastReport, GeneralLlm, MetaculusClient, MetaculusQuestion
 
 logger = logging.getLogger(__name__)
 EXPECTED_BOT_ID = 315906  # public profile of peterxingbot; never a human account
@@ -31,7 +32,7 @@ ZERO_PRICE = {"prompt": 0, "completion": 0, "request": 0, "image": 0}
 class FreeOnlyLlm(GeneralLlm):
     """Fail closed before every transport call if the model or route changes."""
 
-    def __init__(self, *, max_tokens: int = 4096):
+    def __init__(self, *, max_tokens: int = 8192):
         super().__init__(
             model=FREE_MODEL,
             temperature=None,
@@ -53,7 +54,17 @@ class FreeOnlyLlm(GeneralLlm):
             or kwargs.get("extra_body") != {"provider": {"max_price": ZERO_PRICE}}
         ):
             raise RuntimeError("Free-only transport blocked an unapproved route or tool")
-        return await super()._call_litellm(prompt)
+        response = await super()._call_litellm(prompt)
+        # The SDK falls back to reasoning_content when message.content is
+        # absent. A reasoning-only or truncated result is not a final answer.
+        # Never feed it into the parser or publish it as a forecast.
+        choices = response.choices
+        if not choices or getattr(choices[0], "finish_reason", None) == "length":
+            raise RuntimeError("Free model did not complete a final answer")
+        content = getattr(getattr(choices[0], "message", None), "content", None)
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError("Free model returned no final answer")
+        return response
 
 
 class FreeMiniBenchBot(SingularityDailyBot):
@@ -65,8 +76,8 @@ class FreeMiniBenchBot(SingularityDailyBot):
     def _llm_config_defaults(cls):
         return {
             "default": FreeOnlyLlm(),
-            "parser": FreeOnlyLlm(max_tokens=2048),
-            "summarizer": FreeOnlyLlm(max_tokens=2048),
+            "parser": FreeOnlyLlm(),
+            "summarizer": FreeOnlyLlm(),
             "researcher": "no_research",
         }
 
@@ -119,6 +130,40 @@ def require_bot_identity(client: MetaculusClient) -> None:
         raise RuntimeError("Configured Metaculus token is not for peterxingbot; no forecasts made")
 
 
+def configure_private_logging() -> None:
+    # The upstream template and SDK include complete open-question reasoning,
+    # predictions and raw prompts in public workflow logs. Only publish the
+    # aggregate result below and the API's explicit prediction/comment receipts.
+    # Other modes and the paid ensemble are unaffected.
+    logging.basicConfig(level=logging.WARNING)
+    for name in ("main", "singularity_bot", "forecasting_tools", "litellm", "LiteLLM"):
+        logging.getLogger(name).setLevel(logging.CRITICAL + 1)
+    client_logger = logging.getLogger("forecasting_tools.helpers.metaculus_client")
+    client_logger.setLevel(logging.INFO)
+    client_logger.addFilter(_ReceiptLogFilter())
+
+
+class _ReceiptLogFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return bool(re.fullmatch(
+            r"(?:Returning \d+ questions matching the Metaculus API filter|"
+            r"Posted (?:prediction on question|comment on post) \d+)",
+            record.getMessage(),
+        ))
+
+
+def summarize_free_reports(reports, *, publish: bool) -> int:
+    valid = [r for r in reports if isinstance(r, ForecastReport)]
+    failed = len(reports) - len(valid)
+    total_cost = sum(r.price_estimate or 0 for r in valid)
+    print(f"Total cost estimated: ${total_cost:.5f}")
+    if not reports:
+        print("No new questions to forecast on this run.")
+    else:
+        print(f"Forecast reports: {len(valid)} succeeded, {failed} failed; publish={publish}")
+    return int(failed > 0 or total_cost > 0)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Free-only MiniBench forecasting")
     parser.add_argument("--mode", choices=("minibench", "test_questions"), default="minibench")
@@ -158,12 +203,14 @@ def main() -> int:
     if args.mode == "test_questions":
         bot.skip_previously_forecasted_questions = False
     reports = asyncio.run(bot.forecast_on_tournament(target, return_exceptions=True))
-    bot.log_report_summary(reports)
-    print_run_summary_banner(reports, will_publish=publish,
-                             tournament_url=f"https://www.metaculus.com/tournament/{target}/")
-    return 1 if any(isinstance(report, BaseException) for report in reports) else 0
+    return summarize_free_reports(reports, publish=publish)
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    raise SystemExit(main())
+    configure_private_logging()
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        # Do not print exception payloads containing live forecast text.
+        print(f"Free bot failed: {type(exc).__name__}")
+        raise SystemExit(1) from None

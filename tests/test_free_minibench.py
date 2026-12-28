@@ -45,23 +45,66 @@ class TestFreeMiniBench(unittest.IsolatedAsyncioTestCase):
         import free_minibench as free
         llm = free.FreeOnlyLlm()
         with mock.patch.object(free.GeneralLlm, "_call_litellm", new_callable=mock.AsyncMock) as request:
+            request.return_value = mock.Mock(choices=[mock.Mock(finish_reason="stop", message=mock.Mock(content="final"))])
             await llm._call_litellm("test")
             request.assert_awaited_once_with("test")
 
     async def test_sdk_sends_only_free_model_and_no_paid_tools(self):
         import free_minibench as free
         from forecasting_tools.ai_models import general_llm
-        from litellm.types.utils import ModelResponse
+        from litellm.types.utils import ModelResponse, Choices, Message
 
         llm = free.FreeOnlyLlm()
         with mock.patch.object(general_llm, "acompletion", new_callable=mock.AsyncMock) as request:
-            request.return_value = ModelResponse()
+            request.return_value = ModelResponse(choices=[Choices(index=0, finish_reason="stop", message=Message(content="final"))])
             await llm._call_litellm("Test question")
             sent = request.await_args.kwargs
             self.assertEqual(sent["model"], free.FREE_MODEL)
             self.assertEqual(sent["extra_body"], {"provider": {"max_price": free.ZERO_PRICE}})
             self.assertNotIn("plugins", sent)
             self.assertNotIn("fallbacks", sent)
+
+    async def test_reasoning_only_and_truncated_responses_fail_closed(self):
+        import free_minibench as free
+        from litellm.types.utils import ModelResponse, Choices, Message
+        llm = free.FreeOnlyLlm()
+        for content, finish in ((None, "stop"), ("", "stop"), ("partial", "length")):
+            response = ModelResponse(choices=[Choices(index=0, finish_reason=finish,
+                                     message=Message(content=content, reasoning_content="draft thinking"))])
+            with mock.patch.object(free.GeneralLlm, "_call_litellm", new_callable=mock.AsyncMock, return_value=response):
+                with self.assertRaisesRegex(RuntimeError, "final answer"):
+                    await llm._call_litellm("synthetic format fixture")
+
+    async def test_completed_json_response_passes_without_rewriting(self):
+        import free_minibench as free
+        from litellm.types.utils import ModelResponse, Choices, Message
+        llm = free.FreeOnlyLlm()
+        response = ModelResponse(choices=[Choices(index=0, finish_reason="stop",
+                                 message=Message(content='[{"percentile":0.5,"value":17}]'))])
+        with mock.patch.object(free.GeneralLlm, "_call_litellm", new_callable=mock.AsyncMock, return_value=response):
+            self.assertIs(await llm._call_litellm("synthetic format fixture"), response)
+        self.assertEqual(llm.litellm_kwargs["max_tokens"], 8192)
+
+    def test_aggregate_failures_do_not_print_raw_payloads(self):
+        import free_minibench as free
+        from contextlib import redirect_stdout
+        from io import StringIO
+        buf = StringIO()
+        with redirect_stdout(buf):
+            status = free.summarize_free_reports([ValueError("private prompt data")], publish=True)
+        self.assertEqual(status, 1)
+        self.assertIn("0 succeeded, 1 failed", buf.getvalue())
+        self.assertNotIn("private prompt data", buf.getvalue())
+
+    def test_receipt_log_filter_drops_nonreceipt_payload(self):
+        import free_minibench as free
+        import logging
+        filt = free._ReceiptLogFilter()
+        for message in ("Returning 4 questions matching the Metaculus API filter",
+                        "Posted prediction on question 1", "Posted comment on post 1"):
+            self.assertTrue(filt.filter(logging.LogRecord("client", logging.INFO, "", 1, message, (), None)))
+        for message in ("Posted prediction on question 1; private details", "invalid response: private draft"):
+            self.assertFalse(filt.filter(logging.LogRecord("client", logging.INFO, "", 1, message, (), None)))
 
     def test_wrong_identity_fails_closed(self):
         import free_minibench as free
